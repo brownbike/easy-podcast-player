@@ -3,8 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'data/download/episode_downloader.dart';
+import 'data/feed/feed_cache.dart';
+import 'data/feed/feed_client.dart';
+import 'data/feed/feed_repository.dart';
 import 'data/playback/audio_service_controller.dart';
 import 'data/playback/autodelete_listener.dart';
+import 'data/playback/autoadvance_listener.dart';
+import 'data/playback/connectivity_checker.dart';
 import 'data/playback/local_episode_store.dart';
 import 'ui/downloads/downloads_providers.dart';
 import 'ui/player/playback_providers.dart';
@@ -19,6 +24,20 @@ Future<void> main() async {
     playback: playback,
     store: store,
     downloader: downloader,
+  ).start();
+
+  final feedRepo = FeedRepository(
+    client: FeedClient(),
+    cache: FileFeedCache(),
+  );
+  AutoadvanceListener(
+    playback: playback,
+    store: store,
+    loadFeed: (url) async {
+      final result = await feedRepo.refresh(url);
+      return result.episodes;
+    },
+    connectivity: ConnectivityPlusChecker(),
   ).start();
 
   runApp(
