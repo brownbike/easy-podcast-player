@@ -82,4 +82,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nothing playing.'), findsOneWidget);
   });
+
+  testWidgets('NowPlayingScreen shows spinner and hides play button while buffering',
+      (tester) async {
+    final controller = FakePlaybackController();
+    addTearDown(controller.dispose);
+    tester.view.physicalSize = const Size(600, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        playbackControllerProvider.overrideWithValue(controller),
+      ],
+      child: const MaterialApp(home: NowPlayingScreen()),
+    ));
+
+    await controller.play(_episode);
+    await tester.pumpAndSettle();
+
+    controller.emitBuffering();
+    // Two pumps: first delivers the stream event to Riverpod, second rebuilds the widget.
+    // pumpAndSettle would time out because CircularProgressIndicator animates infinitely.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.pause_circle), findsNothing);
+    expect(find.byIcon(Icons.play_circle), findsNothing);
+  });
 }

@@ -71,13 +71,22 @@ class NowPlayingScreen extends ConsumerWidget {
                       controller.skip(const Duration(seconds: -30)),
                   icon: const Icon(Icons.replay_30),
                 ),
-                IconButton(
-                  iconSize: 64,
-                  onPressed: () => controller.pauseOrResume(),
-                  icon: Icon(
-                    snapshot.playing ? Icons.pause_circle : Icons.play_circle,
+                if (snapshot.buffering)
+                  const SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  )
+                else
+                  IconButton(
+                    iconSize: 64,
+                    onPressed: () => controller.pauseOrResume(),
+                    icon: Icon(
+                      snapshot.playing
+                          ? Icons.pause_circle
+                          : Icons.play_circle,
+                    ),
                   ),
-                ),
                 IconButton(
                   iconSize: 40,
                   onPressed: () =>

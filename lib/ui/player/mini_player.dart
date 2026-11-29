@@ -42,12 +42,19 @@ class MiniPlayer extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              IconButton(
-                onPressed: () => controller.pauseOrResume(),
-                icon: Icon(
-                  snapshot!.playing ? Icons.pause : Icons.play_arrow,
+              if (snapshot!.buffering)
+                const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                IconButton(
+                  onPressed: () => controller.pauseOrResume(),
+                  icon: Icon(
+                    snapshot.playing ? Icons.pause : Icons.play_arrow,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

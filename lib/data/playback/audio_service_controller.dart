@@ -159,6 +159,7 @@ class AudioServicePlaybackController implements PlaybackController {
       StreamController<PlaybackSnapshot>.broadcast();
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<PlaybackEvent>? _eventSub;
+  StreamSubscription<ProcessingState>? _processingSub;
   PlaybackSnapshot _current = const PlaybackSnapshot();
 
   static Future<AudioServicePlaybackController> init({
@@ -189,6 +190,12 @@ class AudioServicePlaybackController implements PlaybackController {
         duration: _handler.player.duration,
         completed:
             _handler.player.processingState == ProcessingState.completed,
+      ));
+    });
+    _processingSub = _handler.player.processingStateStream.listen((state) {
+      _emit(_current.copyWith(
+        buffering: state == ProcessingState.loading ||
+            state == ProcessingState.buffering,
       ));
     });
   }
@@ -236,6 +243,7 @@ class AudioServicePlaybackController implements PlaybackController {
   void dispose() {
     _positionSub?.cancel();
     _eventSub?.cancel();
+    _processingSub?.cancel();
     _snapshotController.close();
   }
 }

@@ -12,6 +12,7 @@ class PlaybackSnapshot {
     this.duration,
     this.playing = false,
     this.completed = false,
+    this.buffering = false,
   });
 
   final Episode? episode;
@@ -19,6 +20,7 @@ class PlaybackSnapshot {
   final Duration? duration;
   final bool playing;
   final bool completed;
+  final bool buffering;
 
   PlaybackSnapshot copyWith({
     Episode? episode,
@@ -26,6 +28,7 @@ class PlaybackSnapshot {
     Duration? duration,
     bool? playing,
     bool? completed,
+    bool? buffering,
     bool clearEpisode = false,
   }) {
     return PlaybackSnapshot(
@@ -34,6 +37,7 @@ class PlaybackSnapshot {
       duration: duration ?? this.duration,
       playing: playing ?? this.playing,
       completed: completed ?? this.completed,
+      buffering: buffering ?? this.buffering,
     );
   }
 }
@@ -101,6 +105,10 @@ class FakePlaybackController implements PlaybackController {
 
   void emitCompletion() {
     _emit(_snapshot.copyWith(completed: true, playing: false));
+  }
+
+  void emitBuffering() {
+    _emit(_snapshot.copyWith(buffering: true, playing: false));
   }
 
   @override

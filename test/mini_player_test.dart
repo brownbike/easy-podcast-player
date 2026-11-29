@@ -57,4 +57,32 @@ void main() {
     expect(find.byIcon(Icons.play_arrow), findsOneWidget);
     expect(controller.current.playing, isFalse);
   });
+
+  testWidgets('MiniPlayer shows spinner and hides icon while buffering',
+      (tester) async {
+    final controller = FakePlaybackController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        playbackControllerProvider.overrideWithValue(controller),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: MiniPlayer()),
+      ),
+    ));
+
+    await controller.play(_episode);
+    await tester.pumpAndSettle();
+
+    controller.emitBuffering();
+    // Two pumps: first delivers the stream event to Riverpod, second rebuilds the widget.
+    // pumpAndSettle would time out because CircularProgressIndicator animates infinitely.
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.pause), findsNothing);
+    expect(find.byIcon(Icons.play_arrow), findsNothing);
+  });
 }
