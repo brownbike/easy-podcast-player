@@ -48,3 +48,17 @@ The design doc backing this app lives at `~/.claude/plans/please-create-a-planni
 
 - Local persistence uses `shared_preferences` (JSON blob) rather than drift/sqlite. Reasonable while the schema is a single tiny KV; revisit if the schema grows.
 - Artwork fallback is a `Material` icon inside a colored container, not a bundled illustration asset.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `brownbike/easy-podcast-player` (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
