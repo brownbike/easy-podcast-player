@@ -53,6 +53,6 @@ void main() {
     await tester.pumpWidget(_wrap(_FakeCatalog(const [])));
     await tester.pumpAndSettle();
 
-    expect(find.text('No podcasts in catalog.'), findsOneWidget);
+    expect(find.text('No podcasts yet. A parent can add some from the lock icon.'), findsOneWidget);
   });
 }
