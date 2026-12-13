@@ -1,5 +1,6 @@
 import 'package:epp/data/catalog/device_catalog.dart';
 import 'package:epp/data/catalog/feed_previewer.dart';
+import 'package:epp/data/catalog/itunes_search.dart';
 import 'package:epp/data/catalog/podcast_catalog.dart';
 import 'package:epp/domain/models.dart';
 import 'package:epp/ui/home/home_providers.dart';
@@ -18,6 +19,7 @@ class _Seed implements PodcastCatalog {
 }
 
 void main() {
+  _searchTests();
   testWidgets('preview then approve adds the Podcast', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final catalog = DeviceCatalog(seed: _Seed());
@@ -34,8 +36,8 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'https://x/feed');
-    await tester.tap(find.text('Preview'));
+    await tester.enterText(find.widgetWithText(TextField, 'Feed address (RSS)'), 'https://x/feed');
+    await tester.tap(find.widgetWithText(FilledButton, 'Preview'));
     await tester.pumpAndSettle();
     expect(find.text('Fresh Show'), findsOneWidget);
     expect(await catalog.load(), isEmpty, reason: 'not added before Approve');
@@ -58,10 +60,40 @@ void main() {
       child: const MaterialApp(home: AddPodcastScreen()),
     ));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'https://x/feed');
-    await tester.tap(find.text('Preview'));
+    await tester.enterText(find.widgetWithText(TextField, 'Feed address (RSS)'), 'https://x/feed');
+    await tester.tap(find.widgetWithText(FilledButton, 'Preview'));
     await tester.pumpAndSettle();
     expect(find.text('That address is not a podcast feed.'), findsOneWidget);
     expect(find.text('Approve'), findsNothing);
+  });
+}
+
+void _searchTests() {
+  testWidgets('search, then approve adds the result', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final catalog = DeviceCatalog(seed: _Seed());
+    final search = ItunesSearch(
+      client: MockClient((_) async => http.Response(
+          '{"results":[{"collectionName":"Story Time","feedUrl":"https://s/f","genreIds":["1305"],"contentAdvisoryRating":"Clean","artworkUrl100":"https://i/1"}]}',
+          200)),
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        podcastCatalogProvider.overrideWithValue(catalog),
+        itunesSearchProvider.overrideWithValue(search),
+      ],
+      child: const MaterialApp(home: AddPodcastScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Search kids & family podcasts'), 'story');
+    await tester.tap(find.widgetWithText(FilledButton, 'Search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Story Time'), findsOneWidget);
+    expect(await catalog.load(), isEmpty);
+
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect((await catalog.load()).single.feedUrl, 'https://s/f');
   });
 }
