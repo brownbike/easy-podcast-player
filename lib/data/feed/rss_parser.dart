@@ -9,6 +9,12 @@ class RssParseException implements Exception {
   String toString() => 'RssParseException: $message';
 }
 
+class ChannelInfo {
+  const ChannelInfo({required this.title, this.imageUrl});
+  final String title;
+  final String? imageUrl;
+}
+
 class RssParser {
   const RssParser();
 
@@ -32,6 +38,29 @@ class RssParser {
       if (episode != null) episodes.add(episode);
     }
     return episodes;
+  }
+
+  /// Reads the show-level title and artwork of a feed.
+  ChannelInfo parseChannel(String xmlText) {
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(xmlText);
+    } on XmlException catch (e) {
+      throw RssParseException('malformed XML: $e');
+    }
+    final channel = doc.findAllElements('channel').firstOrNull;
+    if (channel == null) throw RssParseException('no <channel> element');
+    final title = _text(channel, 'title');
+    if (title == null) throw RssParseException('feed has no title');
+    final image = channel
+            .findElements('itunes:image')
+            .firstOrNull
+            ?.getAttribute('href') ??
+        channel.findElements('image').firstOrNull?.findElements('url').firstOrNull?.innerText.trim();
+    return ChannelInfo(
+      title: title,
+      imageUrl: (image == null || image.isEmpty) ? null : image,
+    );
   }
 
   Episode? _parseItem(XmlElement item, {required String feedUrl}) {
