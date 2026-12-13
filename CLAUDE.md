@@ -33,6 +33,13 @@ tool/android.sh stop
 
 Widget tests (`flutter test`) stay the first check; use the emulator to confirm UI and Android-only behaviour (secure storage, share sheet, downloads). Playback and Wi-Fi-only downloads still need a real device.
 
+## Git conventions
+
+- Commits are attributed to the repo owner alone. Never add a `Co-Authored-By: Claude ...` trailer or any other Claude attribution to commit messages.
+- Leave the "Generated with Claude Code" line out of pull request bodies.
+- Large features use a parent feature branch (for example `feature/parent-catalog`). Each child ticket is built on its own branch and merged into the parent with `--no-ff`, then the parent gets one PR into `main`.
+- Commit messages reference their ticket (`Refs #N`).
+
 ## Architecture
 
 Layered Riverpod app.
