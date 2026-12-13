@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/catalog/feed_previewer.dart';
+import '../../data/catalog/itunes_search.dart';
 import '../../data/catalog/podcast_catalog.dart';
 import '../../domain/models.dart';
 import '../home/home_providers.dart';
@@ -19,6 +20,10 @@ class AddPodcastScreen extends ConsumerStatefulWidget {
 
 class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   final _url = TextEditingController();
+  final _term = TextEditingController();
+  List<Podcast>? _results;
+  bool _searching = false;
+  String? _searchError;
   Podcast? _preview;
   String? _error;
   bool _busy = false;
@@ -26,7 +31,26 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   @override
   void dispose() {
     _url.dispose();
+    _term.dispose();
     super.dispose();
+  }
+
+  Future<void> _search() async {
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      final existing = await ref.read(catalogProvider.future);
+      final found = await ref
+          .read(itunesSearchProvider)
+          .search(_term.text, existing: existing);
+      if (mounted) setState(() => _results = found);
+    } on ItunesSearchException catch (e) {
+      if (mounted) setState(() => _searchError = e.message);
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
   }
 
   Future<void> _lookup() async {
@@ -50,8 +74,19 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
 
   Future<void> add(Podcast podcast) async {
     try {
-      await (ref.read(podcastCatalogProvider) as EditablePodcastCatalog)
-          .add(podcast);
+      final catalog = ref.read(podcastCatalogProvider) as EditablePodcastCatalog;
+      final existing = await catalog.load();
+      // Ids are generated before approval; make sure it is still unique.
+      final id = FeedPreviewer.uniqueId(
+        podcast.id,
+        existing.map((p) => p.id).toSet(),
+      );
+      await catalog.add(Podcast(
+        id: id,
+        title: podcast.title,
+        feedUrl: podcast.feedUrl,
+        artworkUrl: podcast.artworkUrl,
+      ));
     } on DuplicatePodcastException {
       if (mounted) setState(() => _error = 'That podcast is already in the catalog.');
       return;
@@ -67,6 +102,37 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Text('Search', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _term,
+            textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(
+              labelText: 'Search kids & family podcasts',
+            ),
+            onSubmitted: (_) => _search(),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _searching ? null : _search,
+            child: Text(_searching ? 'Searching...' : 'Search'),
+          ),
+          if (_searchError != null) ...[
+            const SizedBox(height: 12),
+            Text(_searchError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+          if (_results != null && _results!.isEmpty && _searchError == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('No kids & family podcasts found.'),
+            ),
+          for (final p in _results ?? const <Podcast>[])
+            PodcastPreviewCard(podcast: p, onApprove: () => add(p)),
+          const Divider(height: 32),
+          Text('Or paste a feed address',
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
           TextField(
             controller: _url,
             keyboardType: TextInputType.url,
