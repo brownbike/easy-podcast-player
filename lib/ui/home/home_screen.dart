@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models.dart';
 import '../common/podcast_artwork.dart';
 import '../downloads/downloads_screen.dart';
+import '../parent/parent_gate_screen.dart';
 import '../player/mini_player.dart';
 import '../podcast/podcast_detail_screen.dart';
 import 'home_providers.dart';
@@ -18,6 +19,15 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Podcasts'),
         actions: [
+          IconButton(
+            tooltip: 'Parent',
+            icon: const Icon(Icons.lock_outline),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ParentGateScreen()),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Downloads',
             icon: const Icon(Icons.download_done_outlined),
