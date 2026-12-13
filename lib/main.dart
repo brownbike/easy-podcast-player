@@ -11,7 +11,9 @@ import 'data/playback/autodelete_listener.dart';
 import 'data/playback/autoadvance_listener.dart';
 import 'data/playback/connectivity_checker.dart';
 import 'data/playback/local_episode_store.dart';
+import 'data/parent/pin_service.dart';
 import 'ui/downloads/downloads_providers.dart';
+import 'ui/parent/parent_providers.dart';
 import 'ui/player/playback_providers.dart';
 
 Future<void> main() async {
@@ -43,6 +45,9 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
+        pinServiceProvider.overrideWithValue(
+          PinService(store: SecureSecretStore()),
+        ),
         localEpisodeStoreProvider.overrideWithValue(store),
         playbackControllerProvider.overrideWithValue(playback),
         episodeDownloaderProvider.overrideWithValue(downloader),
