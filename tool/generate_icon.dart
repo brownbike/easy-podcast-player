@@ -49,7 +49,8 @@ void main() {
 
   final outFile = File('assets/icon/app_icon.png');
   outFile.writeAsBytesSync(img.encodePng(canvas));
-  print('Saved ${outFile.path} (${size}×${size}px)');
+  // ignore: avoid_print
+  print('Saved ${outFile.path} ($size×${size}px)');
 }
 
 // Draws a filled arc ring of given [thickness] centred on ([cx], [cy]) at
