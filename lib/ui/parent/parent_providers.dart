@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/catalog/catalog_editor.dart';
+import '../../data/catalog/catalog_files.dart';
 import '../../data/catalog/feed_previewer.dart';
 import '../../data/catalog/itunes_search.dart';
 import '../../data/catalog/podcast_catalog.dart';
@@ -30,3 +31,5 @@ final catalogEditorProvider = Provider<CatalogEditor>((ref) {
 final feedPreviewerProvider = Provider<FeedPreviewer>((ref) => FeedPreviewer());
 
 final itunesSearchProvider = Provider<ItunesSearch>((ref) => ItunesSearch());
+
+final catalogFilesProvider = Provider<CatalogFiles>((ref) => PlatformCatalogFiles());

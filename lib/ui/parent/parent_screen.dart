@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/catalog/catalog_transfer.dart';
 import '../../data/parent/pin_service.dart';
 import '../../domain/models.dart';
 import '../home/home_providers.dart';
@@ -33,6 +34,19 @@ class ParentScreen extends ConsumerWidget {
           ),
           const Divider(),
           ListTile(
+            leading: const Icon(Icons.upload_file),
+            title: const Text('Export catalog'),
+            subtitle: const Text('Share the list as catalog.json'),
+            onTap: () => _export(context, ref),
+          ),
+          ListTile(
+            leading: const Icon(Icons.download),
+            title: const Text('Import catalog'),
+            subtitle: const Text('Replace the list from a catalog.json file'),
+            onTap: () => _import(context, ref),
+          ),
+          const Divider(),
+          ListTile(
             leading: const Icon(Icons.password),
             title: const Text('Change PIN'),
             onTap: () => showDialog<void>(
@@ -44,6 +58,51 @@ class ParentScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _export(BuildContext context, WidgetRef ref) async {
+  final podcasts = await ref.read(catalogProvider.future);
+  await ref.read(catalogFilesProvider).export(CatalogTransfer.encode(podcasts));
+}
+
+Future<void> _import(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final text = await ref.read(catalogFilesProvider).pick();
+  if (text == null) return;
+
+  final List<Podcast> next;
+  try {
+    next = CatalogTransfer.decode(text);
+  } on CatalogImportException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    return;
+  }
+  final current = await ref.read(catalogProvider.future);
+  if (!context.mounted) return;
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('Replace the catalog?'),
+      content: Text(
+        'This replaces ${current.length} podcasts with ${next.length}. '
+        'Downloads and progress for podcasts that are no longer listed are deleted.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Replace'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  await ref.read(catalogEditorProvider).replaceCatalog(next);
+  ref.invalidate(catalogProvider);
 }
 
 class _SectionHeader extends StatelessWidget {
