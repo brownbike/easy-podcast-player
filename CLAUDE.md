@@ -18,6 +18,21 @@ flutter run                              # requires a real device for audio/down
 flutter build apk                        # only Android is scaffolded
 ```
 
+## Testing on an emulator
+
+`tool/android.sh` wraps ADB and the Android Studio AVDs (`Pixel_5`, `Pixel_7`; default `Pixel_7`):
+
+```bash
+tool/android.sh start [avd]     # boot an emulator and wait until ready
+tool/android.sh install         # debug build, install, launch
+tool/android.sh run             # flutter run with hot reload on the emulator
+tool/android.sh shot out.png    # screenshot via adb
+tool/android.sh logs            # app-only logcat
+tool/android.sh stop
+```
+
+Widget tests (`flutter test`) stay the first check; use the emulator to confirm UI and Android-only behaviour (secure storage, share sheet, downloads). Playback and Wi-Fi-only downloads still need a real device.
+
 ## Architecture
 
 Layered Riverpod app.
