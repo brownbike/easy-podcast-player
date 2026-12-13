@@ -56,7 +56,15 @@ class _Grid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (podcasts.isEmpty) {
-      return const Center(child: Text('No podcasts in catalog.'));
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No podcasts yet. A parent can add some from the lock icon.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
     }
     return GridView.builder(
       padding: const EdgeInsets.all(12),

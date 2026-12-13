@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/parent/pin_service.dart';
+import '../../domain/models.dart';
+import '../home/home_providers.dart';
 import 'parent_providers.dart';
 
 /// The Parent section. Reached only through the PIN gate.
@@ -14,6 +16,14 @@ class ParentScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Parent')),
       body: ListView(
         children: [
+          const _SectionHeader('Podcasts'),
+          ...ref.watch(catalogProvider).maybeWhen(
+                data: (podcasts) => [
+                  for (final p in podcasts) _PodcastRow(podcast: p),
+                ],
+                orElse: () => const <Widget>[],
+              ),
+          const Divider(),
           ListTile(
             leading: const Icon(Icons.password),
             title: const Text('Change PIN'),
@@ -23,6 +33,60 @@ class ParentScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      );
+}
+
+class _PodcastRow extends ConsumerWidget {
+  const _PodcastRow({required this.podcast});
+  final Podcast podcast;
+
+  Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Remove ${podcast.title}?'),
+        content: const Text(
+          'Its downloaded episodes and saved progress are deleted, and '
+          'playback stops if it is playing.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref.read(catalogEditorProvider).removePodcast(podcast);
+    ref.invalidate(catalogProvider);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListTile(
+      title: Text(podcast.title),
+      trailing: IconButton(
+        tooltip: 'Remove ${podcast.title}',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: () => _confirmRemove(context, ref),
       ),
     );
   }
