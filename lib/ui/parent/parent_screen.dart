@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/parent/pin_service.dart';
 import '../../domain/models.dart';
 import '../home/home_providers.dart';
+import 'add_podcast_screen.dart';
 import 'parent_providers.dart';
 
 /// The Parent section. Reached only through the PIN gate.
@@ -23,6 +24,13 @@ class ParentScreen extends ConsumerWidget {
                 ],
                 orElse: () => const <Widget>[],
               ),
+          ListTile(
+            leading: const Icon(Icons.add),
+            title: const Text('Add a podcast'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AddPodcastScreen()),
+            ),
+          ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.password),
