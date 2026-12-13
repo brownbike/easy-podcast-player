@@ -63,6 +63,7 @@ Install directly to a connected device:
 
 ```bash
 flutter install
+flutter install -d <device_id>
 ```
 
 Or via ADB after building:
