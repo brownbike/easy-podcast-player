@@ -21,6 +21,13 @@ class Podcast {
         artworkUrl: json['artworkUrl'] as String?,
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'feedUrl': feedUrl,
+        if (artworkUrl != null) 'artworkUrl': artworkUrl,
+      };
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

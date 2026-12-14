@@ -18,11 +18,34 @@ flutter run                              # requires a real device for audio/down
 flutter build apk                        # only Android is scaffolded
 ```
 
+## Testing on an emulator
+
+`tool/android.sh` wraps ADB and the Android Studio AVDs (`Pixel_5`, `Pixel_7`; default `Pixel_7`):
+
+```bash
+tool/android.sh start [avd]     # boot an emulator and wait until ready
+tool/android.sh install         # debug build, install, launch
+tool/android.sh run             # flutter run with hot reload on the emulator
+tool/android.sh shot out.png    # screenshot via adb
+tool/android.sh logs            # app-only logcat
+tool/android.sh stop
+```
+
+Widget tests (`flutter test`) stay the first check; use the emulator to confirm UI and Android-only behaviour (secure storage, share sheet, downloads). Playback and Wi-Fi-only downloads still need a real device.
+
+## Git conventions
+
+- Commits are attributed to the repo owner alone. Never add a `Co-Authored-By: Claude ...` trailer or any other Claude attribution to commit messages.
+- Leave the "Generated with Claude Code" line out of pull request bodies.
+- Large features use a parent feature branch (for example `feature/parent-catalog`). Each child ticket is built on its own branch and merged into the parent with `--no-ff`, then the parent gets one PR into `main`.
+- Commit messages reference their ticket (`Refs #N`).
+
 ## Architecture
 
 Layered Riverpod app.
 
 - `lib/data/catalog/` — `PodcastCatalog` interface + `BundledCatalog` impl reading `assets/catalog.json`. Designed so a future PIN-gated editable catalog can be swapped in without touching consumers.
+- `lib/data/catalog/` also holds the on-device Catalog: `DeviceCatalog` (shared_preferences, seeded once from the bundled file), `CatalogEditor` (remove/replace with download and playback cleanup), `FeedPreviewer` (pasted RSS URL), `ItunesSearch` (client-side kid filtering; the API's `explicit`/`genreId` params are unreliable), `CatalogTransfer` (export/import validation). `lib/data/parent/pin_service.dart` guards the Parent section (`lib/ui/parent/`). Terms are in `GLOSSARY.md`; see `docs/adr/0001-on-device-catalog-no-backend.md`.
 - `lib/data/feed/` — `RssParser`, HTTP `FeedClient` honoring `If-None-Match` / `If-Modified-Since`, `FeedCache` (file-backed prod / in-memory test), and `FeedRepository` gluing them. 304 short-circuits to cached data. Feed cache lives at `<appDocs>/feed_cache/feed_<hash>.json`.
 - `lib/data/playback/` — `PlaybackController` interface with a `FakePlaybackController` for widget tests and an `AudioServicePlaybackController` backed by an `EppAudioHandler` (extends `BaseAudioHandler`). Position is persisted every 5s to `LocalEpisodeStore` (shared_preferences JSON blob). `AutodeleteListener` watches for `completed=true`, and when the LocalEpisode has `autodelete=true`, deletes the file **before** the store row.
 - `lib/data/download/` — `EpisodeDownloader` interface, `BackgroundEpisodeDownloader` wraps `background_downloader` with `requiresWiFi=true` and files under `<appDocs>/downloads/`, `FakeEpisodeDownloader` completes synchronously for tests.
