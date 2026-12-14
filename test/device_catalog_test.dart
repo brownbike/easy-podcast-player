@@ -62,4 +62,33 @@ void main() {
     final podcasts = await catalog.load();
     expect(podcasts.single.artworkUrl, 'https://z/i');
   });
+
+  test('a feed differing only by host case or trailing slash is a duplicate',
+      () async {
+    expect(
+      catalog.add(const Podcast(id: 'x', title: 'X', feedUrl: 'https://A/f/')),
+      throwsA(isA<DuplicatePodcastException>()),
+    );
+  });
+
+  test('quick successive adds are all kept', () async {
+    await Future.wait([
+      catalog.add(const Podcast(id: 'b', title: 'B', feedUrl: 'https://b/f')),
+      catalog.add(const Podcast(id: 'c', title: 'C', feedUrl: 'https://c/f')),
+      catalog.add(const Podcast(id: 'd', title: 'D', feedUrl: 'https://d/f')),
+    ]);
+    expect((await catalog.load()).map((p) => p.id), ['a', 'b', 'c', 'd']);
+  });
+
+  test('an emptied Catalog stays empty and is not re-seeded', () async {
+    await catalog.replaceAll(const []);
+    expect(await catalog.load(), isEmpty);
+    expect(seed.loads, 0);
+  });
+
+  test('corrupt stored data is reported, not half-read', () async {
+    SharedPreferences.setMockInitialValues({'catalog': '[{"id":"a"}]'});
+    expect(DeviceCatalog(seed: _Seed()).load(),
+        throwsA(isA<FormatException>()));
+  });
 }

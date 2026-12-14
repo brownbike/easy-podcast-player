@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -26,16 +27,6 @@ class SecureSecretStore implements SecretStore {
   Future<void> delete(String key) => _storage.delete(key: key);
 }
 
-class InMemorySecretStore implements SecretStore {
-  final _map = <String, String>{};
-  @override
-  Future<String?> read(String key) async => _map[key];
-  @override
-  Future<void> write(String key, String value) async => _map[key] = value;
-  @override
-  Future<void> delete(String key) async => _map.remove(key);
-}
-
 enum PinStatus { ok, wrong, locked }
 
 class PinCheck {
@@ -46,10 +37,12 @@ class PinCheck {
   final Duration? lockedFor;
 }
 
-/// Guards the Parent section. Stores only a salted hash of the PIN.
+/// Guards the Parent section.
 ///
-/// The PIN stops casual changes by the listener; clearing the app's data
-/// resets it (see docs/adr/0001-on-device-catalog-no-backend.md).
+/// This is a speed bump, not strong protection. A 4-6 digit PIN has too small
+/// a keyspace for a hash to resist guessing; what protects it is the lockout
+/// and that the hash sits in Keystore-encrypted storage. Clearing the app's
+/// data resets it (see docs/adr/0001-on-device-catalog-no-backend.md).
 class PinService {
   PinService({required this.store, DateTime Function()? now})
       : _now = now ?? DateTime.now;
@@ -60,13 +53,24 @@ class PinService {
   static const baseLock = Duration(minutes: 5);
   static const maxLock = Duration(hours: 1);
 
+  static const _saltBytes = 16;
+  static const _byteValues = 256;
+  // 5, 10, 20, 40 minutes, then capped by [maxLock]; the exponent is clamped
+  // so it cannot overflow after many failures.
+  static const _maxLockDoublings = 4;
+
   static const _hashKey = 'pin_hash';
   static const _saltKey = 'pin_salt';
   static const _failuresKey = 'pin_failures';
   static const _lockedUntilKey = 'pin_locked_until';
+  static const _lastSeenKey = 'pin_last_seen';
 
   final SecretStore store;
   final DateTime Function() _now;
+
+  /// Tail of the queue of operations: each reads and writes several keys, so
+  /// they run one at a time.
+  Future<void> _queue = Future.value();
 
   static bool isValidPin(String pin) =>
       RegExp('^[0-9]{$minLength,$maxLength}\$').hasMatch(pin);
@@ -74,13 +78,25 @@ class PinService {
   Future<bool> isSet() async => (await store.read(_hashKey)) != null;
 
   /// Sets the first PIN. Throws [StateError] if one already exists.
-  Future<void> setPin(String pin) async {
-    if (await isSet()) throw StateError('PIN already set');
-    await _store(pin);
-  }
+  Future<void> setPin(String pin) => _serialized(() async {
+        if (await isSet()) throw StateError('PIN already set');
+        await _store(pin);
+      });
 
-  Future<PinCheck> verify(String pin) async {
-    final locked = await _remainingLock();
+  Future<PinCheck> verify(String pin) => _serialized(() => _verify(pin));
+
+  /// Changes the PIN after verifying [oldPin]. Returns the verify result;
+  /// the PIN only changes when it is [PinStatus.ok].
+  Future<PinCheck> changePin(String oldPin, String newPin) =>
+      _serialized(() async {
+        final check = await _verify(oldPin);
+        if (check.status == PinStatus.ok) await _store(newPin);
+        return check;
+      });
+
+  Future<PinCheck> _verify(String pin) async {
+    final now = await _trustedNow();
+    final locked = await _remainingLock(now);
     if (locked != null) return PinCheck(PinStatus.locked, lockedFor: locked);
 
     final salt = await store.read(_saltKey);
@@ -91,34 +107,41 @@ class PinService {
       return const PinCheck(PinStatus.ok);
     }
 
-    final failures = (int.tryParse(await store.read(_failuresKey) ?? '') ?? 0) + 1;
+    final failures =
+        (int.tryParse(await store.read(_failuresKey) ?? '') ?? 0) + 1;
     await store.write(_failuresKey, '$failures');
     if (failures % attemptsBeforeLock == 0) {
-      final batches = failures ~/ attemptsBeforeLock;
-      var lock = baseLock * pow(2, batches - 1).toInt();
-      if (lock > maxLock) lock = maxLock;
+      final doublings = min(failures ~/ attemptsBeforeLock - 1, _maxLockDoublings);
+      final lock = [baseLock * pow(2, doublings).toInt(), maxLock]
+          .reduce((a, b) => a < b ? a : b);
       await store.write(
         _lockedUntilKey,
-        _now().add(lock).millisecondsSinceEpoch.toString(),
+        now.add(lock).millisecondsSinceEpoch.toString(),
       );
       return PinCheck(PinStatus.locked, lockedFor: lock);
     }
     return const PinCheck(PinStatus.wrong);
   }
 
-  /// Changes the PIN after verifying [oldPin]. Returns the verify result;
-  /// the PIN only changes when it is [PinStatus.ok].
-  Future<PinCheck> changePin(String oldPin, String newPin) async {
-    final check = await verify(oldPin);
-    if (check.status == PinStatus.ok) await _store(newPin);
-    return check;
+  /// The wall clock, but never earlier than the last time we looked. Setting
+  /// the device clock back therefore cannot shorten a lockout; the lock just
+  /// lasts until the clock catches up again.
+  Future<DateTime> _trustedNow() async {
+    final wall = _now();
+    final seen =
+        int.tryParse(await store.read(_lastSeenKey) ?? '');
+    final lastSeen =
+        seen == null ? null : DateTime.fromMillisecondsSinceEpoch(seen);
+    final trusted = (lastSeen != null && lastSeen.isAfter(wall)) ? lastSeen : wall;
+    await store.write(_lastSeenKey, trusted.millisecondsSinceEpoch.toString());
+    return trusted;
   }
 
-  Future<Duration?> _remainingLock() async {
+  Future<Duration?> _remainingLock(DateTime now) async {
     final raw = await store.read(_lockedUntilKey);
     final until = int.tryParse(raw ?? '');
     if (until == null) return null;
-    final left = DateTime.fromMillisecondsSinceEpoch(until).difference(_now());
+    final left = DateTime.fromMillisecondsSinceEpoch(until).difference(now);
     return left > Duration.zero ? left : null;
   }
 
@@ -127,11 +150,19 @@ class PinService {
       throw ArgumentError('PIN must be $minLength-$maxLength digits');
     }
     final rnd = Random.secure();
-    final salt = base64Url.encode(List.generate(16, (_) => rnd.nextInt(256)));
+    final salt = base64Url.encode(
+      List.generate(_saltBytes, (_) => rnd.nextInt(_byteValues)),
+    );
     await store.write(_saltKey, salt);
     await store.write(_hashKey, _hash(salt, pin));
   }
 
   String _hash(String salt, String pin) =>
       sha256.convert(utf8.encode('$salt:$pin')).toString();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final result = _queue.then((_) => action());
+    _queue = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
 }

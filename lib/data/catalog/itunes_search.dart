@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../../domain/models.dart';
-import 'feed_previewer.dart';
+import 'catalog_ids.dart';
+import 'feed_url.dart';
 
 class ItunesSearchException implements Exception {
   const ItunesSearchException(this.message);
@@ -24,6 +26,7 @@ class ItunesSearch {
     http.Client? client,
     DateTime Function()? now,
     this.minInterval = const Duration(seconds: 3),
+    this.timeout = const Duration(seconds: 15),
   })  : _http = client ?? http.Client(),
         _now = now ?? DateTime.now;
 
@@ -34,8 +37,13 @@ class ItunesSearch {
   final DateTime Function() _now;
 
   /// The API allows roughly 20 calls a minute, so searches closer together
-  /// than this are refused.
+  /// than this (3 s x 20 = 60 s) are refused.
   final Duration minInterval;
+
+  /// How long the service gets to answer.
+  final Duration timeout;
+
+  static const _resultLimit = 50;
   DateTime? _lastCall;
 
   Future<List<Podcast>> search(String term, {List<Podcast> existing = const []}) async {
@@ -44,7 +52,10 @@ class ItunesSearch {
 
     final last = _lastCall;
     if (last != null && _now().difference(last) < minInterval) {
-      throw const ItunesSearchException('Searching too fast. Wait a moment and try again.');
+      final wait = (minInterval - _now().difference(last)).inSeconds + 1;
+      throw ItunesSearchException(
+        'Searching too fast. Wait $wait seconds and try again.',
+      );
     }
     _lastCall = _now();
 
@@ -52,13 +63,15 @@ class ItunesSearch {
       'media': 'podcast',
       'entity': 'podcast',
       'term': q,
-      'limit': '50',
+      'limit': '$_resultLimit',
       'explicit': 'No',
     });
     final http.Response resp;
     try {
-      resp = await _http.get(uri);
-    } catch (_) {
+      resp = await _http.get(uri).timeout(timeout);
+    } on TimeoutException {
+      throw const ItunesSearchException('The search took too long to answer.');
+    } on http.ClientException {
       throw const ItunesSearchException('Could not reach the search service.');
     }
     if (resp.statusCode != 200) {
@@ -77,21 +90,23 @@ class ItunesSearch {
     }
 
     final taken = existing.map((p) => p.id).toSet();
-    final haveFeeds = existing.map((p) => p.feedUrl).toSet();
+    final haveFeeds = existing.map((p) => normalizeFeedUrl(p.feedUrl)).toSet();
     final out = <Podcast>[];
     for (final r in results) {
       if (r is! Map || !_isKidFriendly(r)) continue;
       final feed = r['feedUrl'];
       final title = r['collectionName'];
-      if (feed is! String || title is! String || !feed.startsWith('http')) continue;
-      if (haveFeeds.contains(feed)) continue;
-      final id = FeedPreviewer.uniqueId(title, taken);
+      if (feed is! String || title is! String || !isFeedUrl(feed)) continue;
+      if (haveFeeds.contains(normalizeFeedUrl(feed))) continue;
+      final id = uniqueId(title, taken);
       taken.add(id);
+      final art600 = r['artworkUrl600'];
+      final art100 = r['artworkUrl100'];
       out.add(Podcast(
         id: id,
         title: title,
         feedUrl: feed,
-        artworkUrl: (r['artworkUrl600'] ?? r['artworkUrl100']) as String?,
+        artworkUrl: art600 is String ? art600 : (art100 is String ? art100 : null),
       ));
     }
     return out;

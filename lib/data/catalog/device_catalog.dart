@@ -1,62 +1,78 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models.dart';
+import 'catalog_transfer.dart';
+import 'feed_url.dart';
 import 'podcast_catalog.dart';
 
 /// The Catalog stored on the device. On first launch it is copied from the
 /// [seed]; after that the device copy is the only source of truth.
 class DeviceCatalog implements EditablePodcastCatalog {
   DeviceCatalog({required this.seed, Future<SharedPreferences>? prefs})
-    : _prefs = prefs ?? SharedPreferences.getInstance();
+      : _prefs = prefs ?? SharedPreferences.getInstance();
 
   static const _key = 'catalog';
 
   final PodcastCatalog seed;
   final Future<SharedPreferences> _prefs;
 
+  /// Tail of the queue of writes, so two quick edits cannot overwrite each
+  /// other's read-modify-write.
+  Future<void> _writes = Future.value();
+
+  /// Reading seeds the store on first use, so a read can write. It happens
+  /// once: afterwards the stored copy always exists, even when empty.
   @override
   Future<List<Podcast>> load() async {
+    final raw = (await _prefs).getString(_key);
+    if (raw == null) return _serialized(_seedIfMissing);
+    return CatalogTransfer.decode(raw, allowEmpty: true);
+  }
+
+  @override
+  Future<void> add(Podcast podcast) => _serialized(() async {
+        final current = await _read();
+        final key = normalizeFeedUrl(podcast.feedUrl);
+        if (current.any((p) => normalizeFeedUrl(p.feedUrl) == key)) {
+          throw DuplicatePodcastException(podcast.feedUrl);
+        }
+        await _save([...current, podcast]);
+      });
+
+  @override
+  Future<void> remove(String id) => _serialized(() async {
+        final current = await _read();
+        await _save(current.where((p) => p.id != id).toList());
+      });
+
+  @override
+  Future<void> replaceAll(List<Podcast> podcasts) =>
+      _serialized(() => _save(podcasts));
+
+  Future<List<Podcast>> _read() async {
+    final raw = (await _prefs).getString(_key);
+    if (raw == null) return _seedIfMissing();
+    return CatalogTransfer.decode(raw, allowEmpty: true);
+  }
+
+  Future<List<Podcast>> _seedIfMissing() async {
     final prefs = await _prefs;
     final raw = prefs.getString(_key);
-    if (raw == null) {
-      final seeded = await seed.load();
-      await _save(seeded);
-      return seeded;
-    }
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) {
-      throw const FormatException('stored catalog must be a JSON array');
-    }
-    return decoded
-        .cast<Map<String, dynamic>>()
-        .map(Podcast.fromJson)
-        .toList(growable: false);
+    if (raw != null) return CatalogTransfer.decode(raw, allowEmpty: true);
+    final seeded = await seed.load();
+    await _save(seeded);
+    return seeded;
   }
-
-  @override
-  Future<void> add(Podcast podcast) async {
-    final current = await load();
-    if (current.any((p) => p.feedUrl == podcast.feedUrl)) {
-      throw DuplicatePodcastException(podcast.feedUrl);
-    }
-    await _save([...current, podcast]);
-  }
-
-  @override
-  Future<void> remove(String id) async {
-    final current = await load();
-    await _save(current.where((p) => p.id != id).toList());
-  }
-
-  @override
-  Future<void> replaceAll(List<Podcast> podcasts) => _save(podcasts);
 
   Future<void> _save(List<Podcast> podcasts) async {
-    await (await _prefs).setString(
-      _key,
-      jsonEncode(podcasts.map((p) => p.toJson()).toList()),
-    );
+    await (await _prefs).setString(_key, CatalogTransfer.encode(podcasts));
+  }
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final result = _writes.then((_) => action());
+    _writes = result.then<void>((_) {}, onError: (_) {});
+    return result;
   }
 }

@@ -4,4 +4,9 @@
          25 MB per-app auto-backup quota; keep it out of the backup set. -->
     <exclude domain="file" path="downloads/"/>
     <exclude domain="file" path="feed_cache/"/>
+    <!-- flutter_secure_storage (the Parent PIN hash and lockout state). The
+         AES key lives in the Android Keystore and is not backed up, so a
+         restored copy cannot be decrypted. -->
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml"/>
 </full-backup-content>

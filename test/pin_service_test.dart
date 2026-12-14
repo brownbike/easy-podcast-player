@@ -1,4 +1,5 @@
 import 'package:epp/data/parent/pin_service.dart';
+import 'support/fakes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -24,11 +25,19 @@ void main() {
     expect(() => service.setPin('12ab'), throwsArgumentError);
   });
 
-  test('the PIN is not stored in plain text', () async {
+  test('the PIN is not stored as it was typed', () async {
     await service.setPin('1234');
-    for (final key in ['pin_hash', 'pin_salt']) {
-      expect(await store.read(key), isNot(contains('1234')));
+    for (final value in store.map.values) {
+      expect(value, isNot('1234'));
     }
+  });
+
+  test('the same PIN gets a different hash each time it is set', () async {
+    final otherStore = InMemorySecretStore();
+    await service.setPin('1234');
+    await PinService(store: otherStore).setPin('1234');
+    // Different salts: a leaked hash cannot be matched across installs.
+    expect(store.map['pin_hash'], isNot(otherStore.map['pin_hash']));
   });
 
   test('verify accepts the right PIN and rejects a wrong one', () async {
@@ -70,6 +79,47 @@ void main() {
     for (var i = 0; i < 4; i++) {
       expect((await service.verify('0000')).status, PinStatus.wrong);
     }
+  });
+
+  test('verify with a missing salt or hash is just a wrong PIN', () async {
+    expect((await service.verify('1234')).status, PinStatus.wrong);
+    await service.setPin('1234');
+    store.map.remove('pin_salt');
+    expect((await service.verify('1234')).status, PinStatus.wrong);
+  });
+
+  test('lockouts grow but never pass the maximum', () async {
+    await service.setPin('1234');
+    var longest = Duration.zero;
+    for (var round = 0; round < 12; round++) {
+      for (var i = 0; i < PinService.attemptsBeforeLock; i++) {
+        final check = await service.verify('0000');
+        if (check.status == PinStatus.locked) longest = check.lockedFor!;
+      }
+      now = now.add(const Duration(hours: 2));
+    }
+    expect(longest, PinService.maxLock);
+  });
+
+  test('moving the clock back does not end a lockout early', () async {
+    await service.setPin('1234');
+    for (var i = 0; i < 5; i++) {
+      await service.verify('0000');
+    }
+    now = now.subtract(const Duration(hours: 3));
+    expect((await service.verify('1234')).status, PinStatus.locked);
+    // The lock lasts until the clock catches up and the 5 minutes pass.
+    now = now.add(const Duration(hours: 3, minutes: 6));
+    expect((await service.verify('1234')).status, PinStatus.ok);
+  });
+
+  test('simultaneous wrong guesses are all counted', () async {
+    await service.setPin('1234');
+    final checks = await Future.wait([
+      for (var i = 0; i < 5; i++) service.verify('0000'),
+    ]);
+    expect(checks.last.status, PinStatus.locked);
+    expect((await service.verify('1234')).status, PinStatus.locked);
   });
 
   test('changePin needs the current PIN', () async {

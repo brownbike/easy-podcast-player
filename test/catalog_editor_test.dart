@@ -6,15 +6,8 @@ import 'package:epp/data/playback/local_episode_store.dart';
 import 'package:epp/data/playback/playback_controller.dart';
 import 'package:epp/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/fakes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-class _Seed implements PodcastCatalog {
-  @override
-  Future<List<Podcast>> load() async => const [
-        Podcast(id: 'a', title: 'Alpha', feedUrl: 'https://a/f'),
-        Podcast(id: 'b', title: 'Beta', feedUrl: 'https://b/f'),
-      ];
-}
 
 Episode _ep(String guid, String feed) => Episode(
       guid: guid,
@@ -32,7 +25,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    catalog = DeviceCatalog(seed: _Seed());
+    catalog = DeviceCatalog(seed: TwoPodcastSeed());
     store = InMemoryLocalEpisodeStore();
     downloader = FakeEpisodeDownloader(store: store);
     playback = FakePlaybackController();
@@ -93,4 +86,61 @@ void main() {
     expect(await store.read('b1'), isNotNull);
     expect((await catalog.load()).map((p) => p.id), ['b', 'c']);
   });
+
+  test('addPodcast gives the Podcast an id that is not taken', () async {
+    await editor.addPodcast(
+        const Podcast(id: 'alpha', title: 'Alpha', feedUrl: 'https://new/f'));
+    await editor.addPodcast(
+        const Podcast(id: 'a', title: 'A again', feedUrl: 'https://new2/f'));
+    final ids = (await catalog.load()).map((p) => p.id).toList();
+    expect(ids, ['a', 'b', 'alpha', 'a-2']);
+  });
+
+  test('addPodcast rejects a feed that is already listed', () async {
+    expect(
+      editor.addPodcast(
+          const Podcast(id: 'x', title: 'X', feedUrl: 'https://a/f')),
+      throwsA(isA<DuplicatePodcastException>()),
+    );
+  });
+
+  test('if writing the Catalog fails, downloads and progress are kept',
+      () async {
+    final failing = CatalogEditor(
+      catalog: _FailingCatalog(catalog),
+      store: store,
+      downloader: downloader,
+      playback: playback,
+    );
+    await expectLater(
+      failing.removePodcast(
+          const Podcast(id: 'a', title: 'Alpha', feedUrl: 'https://a/f')),
+      throwsStateError,
+    );
+    await expectLater(
+      failing.replaceCatalog(const [
+        Podcast(id: 'b', title: 'Beta', feedUrl: 'https://b/f'),
+      ]),
+      throwsStateError,
+    );
+    expect(await store.read('a1'), isNotNull);
+    expect(await store.read('a2'), isNotNull);
+    expect((await catalog.load()).map((p) => p.id), ['a', 'b']);
+  });
+}
+
+/// Reads work; every write fails.
+class _FailingCatalog implements EditablePodcastCatalog {
+  _FailingCatalog(this._inner);
+  final EditablePodcastCatalog _inner;
+
+  @override
+  Future<List<Podcast>> load() => _inner.load();
+  @override
+  Future<void> add(Podcast podcast) async => throw StateError('disk full');
+  @override
+  Future<void> remove(String id) async => throw StateError('disk full');
+  @override
+  Future<void> replaceAll(List<Podcast> podcasts) async =>
+      throw StateError('disk full');
 }

@@ -27,6 +27,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   Podcast? _preview;
   String? _error;
   bool _busy = false;
+  bool _adding = false;
 
   @override
   void dispose() {
@@ -72,27 +73,23 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
     }
   }
 
-  Future<void> add(Podcast podcast) async {
+  Future<void> _add(Podcast podcast) async {
+    if (_adding) return;
+    setState(() {
+      _adding = true;
+      _error = null;
+    });
     try {
-      final catalog = ref.read(podcastCatalogProvider) as EditablePodcastCatalog;
-      final existing = await catalog.load();
-      // Ids are generated before approval; make sure it is still unique.
-      final id = FeedPreviewer.uniqueId(
-        podcast.id,
-        existing.map((p) => p.id).toSet(),
-      );
-      await catalog.add(Podcast(
-        id: id,
-        title: podcast.title,
-        feedUrl: podcast.feedUrl,
-        artworkUrl: podcast.artworkUrl,
-      ));
+      await ref.read(catalogEditorProvider).addPodcast(podcast);
+      ref.invalidate(catalogProvider);
+      if (mounted) Navigator.of(context).pop();
     } on DuplicatePodcastException {
       if (mounted) setState(() => _error = 'That podcast is already in the catalog.');
-      return;
+    } catch (_) {
+      if (mounted) setState(() => _error = "Couldn't add that podcast.");
+    } finally {
+      if (mounted) setState(() => _adding = false);
     }
-    ref.invalidate(catalogProvider);
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -128,7 +125,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
               child: Text('No kids & family podcasts found.'),
             ),
           for (final p in _results ?? const <Podcast>[])
-            PodcastPreviewCard(podcast: p, onApprove: () => add(p)),
+            PodcastPreviewCard(podcast: p, onApprove: () => _add(p)),
           const Divider(height: 32),
           Text('Or paste a feed address',
               style: Theme.of(context).textTheme.titleMedium),
@@ -153,7 +150,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
             const SizedBox(height: 12),
             PodcastPreviewCard(
               podcast: _preview!,
-              onApprove: () => add(_preview!),
+              onApprove: () => _add(_preview!),
             ),
           ],
         ],

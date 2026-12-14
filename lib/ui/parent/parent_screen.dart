@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/catalog/catalog_transfer.dart';
 import '../../data/parent/pin_service.dart';
 import '../../domain/models.dart';
 import '../home/home_providers.dart';
 import 'add_podcast_screen.dart';
+import 'catalog_transfer_actions.dart';
 import 'parent_providers.dart';
+import 'pin_field.dart';
 
 /// The Parent section. Reached only through the PIN gate.
 class ParentScreen extends ConsumerWidget {
@@ -14,17 +15,29 @@ class ParentScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final catalog = ref.watch(catalogProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Parent')),
       body: ListView(
         children: [
           const _SectionHeader('Podcasts'),
-          ...ref.watch(catalogProvider).maybeWhen(
-                data: (podcasts) => [
-                  for (final p in podcasts) _PodcastRow(podcast: p),
-                ],
-                orElse: () => const <Widget>[],
+          ...catalog.when(
+            data: (podcasts) => [
+              for (final p in podcasts) _PodcastRow(podcast: p),
+            ],
+            loading: () => const [
+              Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
               ),
+            ],
+            error: (err, _) => [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text("Couldn't load the catalog: $err"),
+              ),
+            ],
+          ),
           ListTile(
             leading: const Icon(Icons.add),
             title: const Text('Add a podcast'),
@@ -37,13 +50,13 @@ class ParentScreen extends ConsumerWidget {
             leading: const Icon(Icons.upload_file),
             title: const Text('Export catalog'),
             subtitle: const Text('Share the list as catalog.json'),
-            onTap: () => _export(context, ref),
+            onTap: () => exportCatalog(context, ref),
           ),
           ListTile(
             leading: const Icon(Icons.download),
             title: const Text('Import catalog'),
             subtitle: const Text('Replace the list from a catalog.json file'),
-            onTap: () => _import(context, ref),
+            onTap: () => importCatalog(context, ref),
           ),
           const Divider(),
           ListTile(
@@ -58,51 +71,6 @@ class ParentScreen extends ConsumerWidget {
       ),
     );
   }
-}
-
-Future<void> _export(BuildContext context, WidgetRef ref) async {
-  final podcasts = await ref.read(catalogProvider.future);
-  await ref.read(catalogFilesProvider).export(CatalogTransfer.encode(podcasts));
-}
-
-Future<void> _import(BuildContext context, WidgetRef ref) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final text = await ref.read(catalogFilesProvider).pick();
-  if (text == null) return;
-
-  final List<Podcast> next;
-  try {
-    next = CatalogTransfer.decode(text);
-  } on CatalogImportException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    return;
-  }
-  final current = await ref.read(catalogProvider.future);
-  if (!context.mounted) return;
-
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (_) => AlertDialog(
-      title: const Text('Replace the catalog?'),
-      content: Text(
-        'This replaces ${current.length} podcasts with ${next.length}. '
-        'Downloads and progress for podcasts that are no longer listed are deleted.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Replace'),
-        ),
-      ],
-    ),
-  );
-  if (ok != true) return;
-  await ref.read(catalogEditorProvider).replaceCatalog(next);
-  ref.invalidate(catalogProvider);
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -123,7 +91,7 @@ class _PodcastRow extends ConsumerWidget {
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text('Remove ${podcast.title}?'),
         content: const Text(
           'Its downloaded episodes and saved progress are deleted, and '
@@ -131,25 +99,35 @@ class _PodcastRow extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Remove'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
-    await ref.read(catalogEditorProvider).removePodcast(podcast);
-    ref.invalidate(catalogProvider);
+    if (ok != true || !context.mounted) return;
+    try {
+      await ref.read(catalogEditorProvider).removePodcast(podcast);
+      ref.invalidate(catalogProvider);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Couldn't remove ${podcast.title}.")),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return ListTile(
       title: Text(podcast.title),
+      // The host tells apart two podcasts with the same title.
+      subtitle: Text(Uri.tryParse(podcast.feedUrl)?.host ?? podcast.feedUrl),
       trailing: IconButton(
         tooltip: 'Remove ${podcast.title}',
         icon: const Icon(Icons.delete_outline),
@@ -169,29 +147,45 @@ class _ChangePinDialog extends ConsumerStatefulWidget {
 class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
   final _old = TextEditingController();
   final _new = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
     _old.dispose();
     _new.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (!PinService.isValidPin(_new.text)) {
-      setState(() => _error = 'Use ${PinService.minLength}-${PinService.maxLength} digits.');
+      setState(() => _error = pinLengthMessage);
       return;
     }
-    final check = await ref.read(pinServiceProvider).changePin(_old.text, _new.text);
-    if (!mounted) return;
-    switch (check.status) {
-      case PinStatus.ok:
-        Navigator.of(context).pop();
-      case PinStatus.wrong:
-        setState(() => _error = 'Current PIN is wrong.');
-      case PinStatus.locked:
-        setState(() => _error = 'Locked. Try again later.');
+    if (_new.text != _confirm.text) {
+      setState(() => _error = 'The new PINs do not match.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final check =
+          await ref.read(pinServiceProvider).changePin(_old.text, _new.text);
+      if (!mounted) return;
+      final message = pinCheckMessage(check);
+      if (message == null) {
+        Navigator.pop(context);
+      } else {
+        setState(() => _error = message);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = pinStorageMessage);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -202,18 +196,9 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
-            controller: _old,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Current PIN'),
-          ),
-          TextField(
-            controller: _new,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'New PIN'),
-          ),
+          PinField(controller: _old, label: 'Current PIN'),
+          PinField(controller: _new, label: 'New PIN'),
+          PinField(controller: _confirm, label: 'Confirm new PIN'),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -223,8 +208,14 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: _save, child: const Text('Save')),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: const Text('Save'),
+        ),
       ],
     );
   }
