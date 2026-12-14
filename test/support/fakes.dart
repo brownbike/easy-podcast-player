@@ -26,10 +26,16 @@ class EmptySeed implements PodcastCatalog {
 
 class InMemorySecretStore implements SecretStore {
   final map = <String, String>{};
+
+  /// Makes every write throw, like a full disk or a broken Keystore.
+  bool failWrites = false;
   @override
   Future<String?> read(String key) async => map[key];
   @override
-  Future<void> write(String key, String value) async => map[key] = value;
+  Future<void> write(String key, String value) async {
+    if (failWrites) throw StateError('write failed');
+    map[key] = value;
+  }
   @override
   Future<void> delete(String key) async => map.remove(key);
 }

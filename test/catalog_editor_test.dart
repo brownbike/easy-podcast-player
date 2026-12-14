@@ -127,6 +127,41 @@ void main() {
     expect(await store.read('a2'), isNotNull);
     expect((await catalog.load()).map((p) => p.id), ['a', 'b']);
   });
+
+  test('replaceCatalog repairs a stored Catalog that no longer reads',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'catalog': '[{"id":"a","title":"Alpha","feedUrl":"http://a/f"}]',
+    });
+    final broken = DeviceCatalog(seed: TwoPodcastSeed());
+    final fixer = CatalogEditor(
+      catalog: broken,
+      store: store,
+      downloader: downloader,
+      playback: playback,
+    );
+    await expectLater(broken.load(), throwsA(isA<FormatException>()));
+    await fixer.replaceCatalog(
+        const [Podcast(id: 'b', title: 'Beta', feedUrl: 'https://b/f')]);
+    expect((await broken.load()).map((p) => p.id), ['b']);
+  });
+
+  test('replaceCatalog keeps purging after one feed fails', () async {
+    await downloader.enqueue(_ep('c1', 'https://c/f'));
+    await catalog.add(
+        const Podcast(id: 'c', title: 'Gamma', feedUrl: 'https://c/f'));
+    final flaky = CatalogEditor(
+      catalog: catalog,
+      store: store,
+      downloader: _FailingFor(downloader, 'a1'),
+      playback: playback,
+    );
+    await expectLater(
+        flaky.replaceCatalog(const []), throwsA(isA<StateError>()));
+    expect(await catalog.load(), isEmpty);
+    expect(await store.read('b1'), isNull);
+    expect(await store.read('c1'), isNull);
+  });
 }
 
 /// Reads work; every write fails.
@@ -143,4 +178,22 @@ class _FailingCatalog implements EditablePodcastCatalog {
   @override
   Future<void> replaceAll(List<Podcast> podcasts) async =>
       throw StateError('disk full');
+}
+
+/// Delegates to [inner] but fails to delete one episode.
+class _FailingFor implements EpisodeDownloader {
+  _FailingFor(this.inner, this.guid);
+  final FakeEpisodeDownloader inner;
+  final String guid;
+
+  @override
+  Future<void> deleteDownload(String g) =>
+      g == guid ? Future.error(StateError('disk')) : inner.deleteDownload(g);
+
+  @override
+  Stream<DownloadStatus> get updates => inner.updates;
+  @override
+  Future<void> enqueue(Episode episode) => inner.enqueue(episode);
+  @override
+  Future<void> cancel(String guid) => inner.cancel(guid);
 }

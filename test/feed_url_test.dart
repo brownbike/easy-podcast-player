@@ -22,4 +22,10 @@ void main() {
     expect(normalizeFeedUrl('https://x.com/a?x=1'),
         isNot(normalizeFeedUrl('https://x.com/a?x=2')));
   });
+
+  test('feed addresses with a login are rejected, fragments are ignored', () {
+    expect(isFeedUrl('https://user:pw@x.com/feed'), isFalse);
+    expect(normalizeFeedUrl('https://x.com/feed#top'),
+        normalizeFeedUrl('https://x.com/feed'));
+  });
 }

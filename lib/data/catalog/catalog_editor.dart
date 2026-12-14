@@ -2,7 +2,6 @@ import '../../domain/models.dart';
 import '../download/episode_downloader.dart';
 import '../playback/local_episode_store.dart';
 import '../playback/playback_controller.dart';
-import 'catalog_ids.dart';
 import 'feed_url.dart';
 import 'podcast_catalog.dart';
 
@@ -24,16 +23,10 @@ class CatalogEditor {
   final EpisodeDownloader downloader;
   final PlaybackController playback;
 
-  /// Adds [podcast], giving it an id that is unique in the Catalog.
+  /// Adds [podcast]; the Catalog gives it an id that is unique in it.
   /// Throws [DuplicatePodcastException] if its feed is already listed.
   Future<void> addPodcast(Podcast podcast) async {
-    final existing = await catalog.load();
-    await catalog.add(Podcast(
-      id: uniqueId(podcast.id, existing.map((p) => p.id).toSet()),
-      title: podcast.title,
-      feedUrl: podcast.feedUrl,
-      artworkUrl: podcast.artworkUrl,
-    ));
+    await catalog.add(podcast);
   }
 
   /// Removes [podcast] from the Catalog, stops playback if one of its
@@ -46,14 +39,31 @@ class CatalogEditor {
   /// Replaces the Catalog, then purges every Podcast that is no longer in it.
   Future<void> replaceCatalog(List<Podcast> next) async {
     final kept = next.map((p) => normalizeFeedUrl(p.feedUrl)).toSet();
+    // A stored Catalog that no longer reads is exactly what an Import
+    // repairs, so treat it as empty rather than failing.
+    List<Podcast> old;
+    try {
+      old = await catalog.load();
+    } catch (_) {
+      old = const [];
+    }
     final removed = [
-      for (final old in await catalog.load())
-        if (!kept.contains(normalizeFeedUrl(old.feedUrl))) old.feedUrl,
+      for (final p in old)
+        if (!kept.contains(normalizeFeedUrl(p.feedUrl))) p.feedUrl,
     ];
     await catalog.replaceAll(next);
+    // Purge every feed even if one fails, then report the first failure.
+    Object? failure;
+    StackTrace? trace;
     for (final feedUrl in removed) {
-      await _purge(feedUrl);
+      try {
+        await _purge(feedUrl);
+      } catch (e, st) {
+        failure ??= e;
+        trace ??= st;
+      }
     }
+    if (failure != null) Error.throwWithStackTrace(failure, trace!);
   }
 
   Future<void> _purge(String feedUrl) async {

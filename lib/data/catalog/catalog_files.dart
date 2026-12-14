@@ -26,14 +26,13 @@ class PlatformCatalogFiles implements CatalogFiles {
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/catalog.json');
     await file.writeAsString(json);
-    try {
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'application/json')],
-        title: 'catalog.json',
-      ));
-    } finally {
-      if (await file.exists()) await file.delete();
-    }
+    // The file stays: share completes when a target is chosen, not when it
+    // has read the file. The next export overwrites it, and the OS clears
+    // the cache directory.
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile(file.path, mimeType: 'application/json')],
+      title: 'catalog.json',
+    ));
   }
 
   @override
@@ -44,7 +43,8 @@ class PlatformCatalogFiles implements CatalogFiles {
       dialogTitle: 'Choose catalog.json',
     );
     if (picked == null) return null;
-    if ((await picked.length() ?? 0) > maxImportBytes) {
+    // An unknown size counts as too large.
+    if ((await picked.length() ?? maxImportBytes + 1) > maxImportBytes) {
       throw const CatalogImportException('That file is too large to be a catalog.');
     }
     try {

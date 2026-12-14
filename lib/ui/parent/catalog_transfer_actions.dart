@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/catalog/catalog_files.dart';
 import '../../data/catalog/catalog_transfer.dart';
 import '../../domain/models.dart';
 import '../home/home_providers.dart';
@@ -12,9 +13,10 @@ void _say(BuildContext context, String message) {
 
 /// Shares the current Catalog as `catalog.json`.
 Future<void> exportCatalog(BuildContext context, WidgetRef ref) async {
+  final files = ref.read(catalogFilesProvider);
+  final stored = ref.read(catalogProvider.future);
   try {
-    final podcasts = await ref.read(catalogProvider.future);
-    await ref.read(catalogFilesProvider).export(CatalogTransfer.encode(podcasts));
+    await files.export(CatalogTransfer.encode(await stored));
   } catch (_) {
     if (context.mounted) _say(context, "Couldn't export the catalog.");
   }
@@ -23,27 +25,43 @@ Future<void> exportCatalog(BuildContext context, WidgetRef ref) async {
 /// Picks a `catalog.json`, asks the Parent to confirm, then replaces the
 /// Catalog with it.
 Future<void> importCatalog(BuildContext context, WidgetRef ref) async {
-  final next = await _pickAndDecode(context, ref);
+  // Take everything the provider scope offers before the first await: the
+  // Parent may leave this screen while a dialog or the file picker is open.
+  final files = ref.read(catalogFilesProvider);
+  final editor = ref.read(catalogEditorProvider);
+  final stored = ref.read(catalogProvider.future);
+  final container = ProviderScope.containerOf(context);
+
+  final next = await _pickAndDecode(context, files);
   if (next == null || !context.mounted) return;
 
-  final current = await ref.read(catalogProvider.future);
+  // An unreadable stored Catalog is what an Import is for, so it must not
+  // block the import: just say nothing about how many it replaces.
+  int? currentCount;
+  try {
+    currentCount = (await stored).length;
+  } catch (_) {}
   if (!context.mounted) return;
-  if (!await _confirmReplace(context, current.length, next.length)) return;
-  if (!context.mounted) return;
+  if (!await _confirmReplace(context, currentCount, next.length)) return;
 
   try {
-    await ref.read(catalogEditorProvider).replaceCatalog(next);
-    ref.invalidate(catalogProvider);
+    await editor.replaceCatalog(next);
   } catch (_) {
     if (context.mounted) _say(context, "Couldn't replace the catalog.");
+  } finally {
+    // Home must reload even when a purge failed after the write.
+    container.invalidate(catalogProvider);
   }
 }
 
 /// The Podcasts in the chosen file, or null if nothing usable was chosen
 /// (the Parent is told why).
-Future<List<Podcast>?> _pickAndDecode(BuildContext context, WidgetRef ref) async {
+Future<List<Podcast>?> _pickAndDecode(
+  BuildContext context,
+  CatalogFiles files,
+) async {
   try {
-    final text = await ref.read(catalogFilesProvider).pick();
+    final text = await files.pick();
     if (text == null) return null;
     return CatalogTransfer.decode(text);
   } on CatalogImportException catch (e) {
@@ -54,13 +72,14 @@ Future<List<Podcast>?> _pickAndDecode(BuildContext context, WidgetRef ref) async
   return null;
 }
 
-Future<bool> _confirmReplace(BuildContext context, int from, int to) async {
+Future<bool> _confirmReplace(BuildContext context, int? from, int to) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('Replace the catalog?'),
       content: Text(
-        'This replaces $from podcasts with $to. Downloads and progress for '
+        'This replaces ${from ?? 'the unreadable list of'} podcasts with $to. '
+        'Downloads and progress for '
         'podcasts that are no longer listed are deleted.',
       ),
       actions: [

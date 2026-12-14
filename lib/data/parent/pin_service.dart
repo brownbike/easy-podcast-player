@@ -41,8 +41,10 @@ class PinCheck {
 ///
 /// This is a speed bump, not strong protection. A 4-6 digit PIN has too small
 /// a keyspace for a hash to resist guessing; what protects it is the lockout
-/// and that the hash sits in Keystore-encrypted storage. Clearing the app's
-/// data resets it (see docs/adr/0001-on-device-catalog-no-backend.md).
+/// and that the hash sits in Keystore-encrypted storage. The lockout uses the
+/// device clock, so setting the clock forward ends it early. Clearing the
+/// app's data resets everything (see
+/// docs/adr/0001-on-device-catalog-no-backend.md).
 class PinService {
   PinService({required this.store, DateTime Function()? now})
       : _now = now ?? DateTime.now;
@@ -60,10 +62,8 @@ class PinService {
   static const _maxLockDoublings = 4;
 
   static const _hashKey = 'pin_hash';
-  static const _saltKey = 'pin_salt';
   static const _failuresKey = 'pin_failures';
   static const _lockedUntilKey = 'pin_locked_until';
-  static const _lastSeenKey = 'pin_last_seen';
 
   final SecretStore store;
   final DateTime Function() _now;
@@ -95,13 +95,11 @@ class PinService {
       });
 
   Future<PinCheck> _verify(String pin) async {
-    final now = await _trustedNow();
+    final now = _now();
     final locked = await _remainingLock(now);
     if (locked != null) return PinCheck(PinStatus.locked, lockedFor: locked);
 
-    final salt = await store.read(_saltKey);
-    final hash = await store.read(_hashKey);
-    if (salt != null && hash != null && _hash(salt, pin) == hash) {
+    if (_matches(await store.read(_hashKey), pin)) {
       await store.delete(_failuresKey);
       await store.delete(_lockedUntilKey);
       return const PinCheck(PinStatus.ok);
@@ -123,20 +121,6 @@ class PinService {
     return const PinCheck(PinStatus.wrong);
   }
 
-  /// The wall clock, but never earlier than the last time we looked. Setting
-  /// the device clock back therefore cannot shorten a lockout; the lock just
-  /// lasts until the clock catches up again.
-  Future<DateTime> _trustedNow() async {
-    final wall = _now();
-    final seen =
-        int.tryParse(await store.read(_lastSeenKey) ?? '');
-    final lastSeen =
-        seen == null ? null : DateTime.fromMillisecondsSinceEpoch(seen);
-    final trusted = (lastSeen != null && lastSeen.isAfter(wall)) ? lastSeen : wall;
-    await store.write(_lastSeenKey, trusted.millisecondsSinceEpoch.toString());
-    return trusted;
-  }
-
   Future<Duration?> _remainingLock(DateTime now) async {
     final raw = await store.read(_lockedUntilKey);
     final until = int.tryParse(raw ?? '');
@@ -153,8 +137,14 @@ class PinService {
     final salt = base64Url.encode(
       List.generate(_saltBytes, (_) => rnd.nextInt(_byteValues)),
     );
-    await store.write(_saltKey, salt);
-    await store.write(_hashKey, _hash(salt, pin));
+    // Salt and hash share one value, so a failed write can never leave a
+    // new salt next to an old hash.
+    await store.write(_hashKey, '$salt:${_hash(salt, pin)}');
+  }
+
+  bool _matches(String? stored, String pin) {
+    final parts = stored?.split(':');
+    return parts != null && parts.length == 2 && _hash(parts[0], pin) == parts[1];
   }
 
   String _hash(String salt, String pin) =>

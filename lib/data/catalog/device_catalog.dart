@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models.dart';
+import 'catalog_ids.dart';
 import 'catalog_transfer.dart';
 import 'feed_url.dart';
 import 'podcast_catalog.dart';
@@ -33,29 +34,32 @@ class DeviceCatalog implements EditablePodcastCatalog {
 
   @override
   Future<void> add(Podcast podcast) => _serialized(() async {
-        final current = await _read();
+        final current = await _seedIfMissing();
         final key = normalizeFeedUrl(podcast.feedUrl);
         if (current.any((p) => normalizeFeedUrl(p.feedUrl) == key)) {
           throw DuplicatePodcastException(podcast.feedUrl);
         }
-        await _save([...current, podcast]);
+        final id = uniqueId(podcast.id, current.map((p) => p.id).toSet());
+        await _save([
+          ...current,
+          Podcast(
+            id: id,
+            title: podcast.title,
+            feedUrl: podcast.feedUrl,
+            artworkUrl: podcast.artworkUrl,
+          ),
+        ]);
       });
 
   @override
   Future<void> remove(String id) => _serialized(() async {
-        final current = await _read();
+        final current = await _seedIfMissing();
         await _save(current.where((p) => p.id != id).toList());
       });
 
   @override
   Future<void> replaceAll(List<Podcast> podcasts) =>
       _serialized(() => _save(podcasts));
-
-  Future<List<Podcast>> _read() async {
-    final raw = (await _prefs).getString(_key);
-    if (raw == null) return _seedIfMissing();
-    return CatalogTransfer.decode(raw, allowEmpty: true);
-  }
 
   Future<List<Podcast>> _seedIfMissing() async {
     final prefs = await _prefs;

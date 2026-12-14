@@ -64,6 +64,7 @@ class ParentScreen extends ConsumerWidget {
             title: const Text('Change PIN'),
             onTap: () => showDialog<void>(
               context: context,
+              barrierDismissible: false,
               builder: (_) => const _ChangePinDialog(),
             ),
           ),
@@ -89,6 +90,9 @@ class _PodcastRow extends ConsumerWidget {
   final Podcast podcast;
 
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
+    // Taken before the dialog: the Parent may leave this screen meanwhile.
+    final editor = ref.read(catalogEditorProvider);
+    final container = ProviderScope.containerOf(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -111,14 +115,15 @@ class _PodcastRow extends ConsumerWidget {
     );
     if (ok != true || !context.mounted) return;
     try {
-      await ref.read(catalogEditorProvider).removePodcast(podcast);
-      ref.invalidate(catalogProvider);
+      await editor.removePodcast(podcast);
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Couldn't remove ${podcast.title}.")),
         );
       }
+    } finally {
+      container.invalidate(catalogProvider);
     }
   }
 
@@ -195,6 +200,7 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
       title: const Text('Change PIN'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        spacing: 8,
         children: [
           PinField(controller: _old, label: 'Current PIN'),
           PinField(controller: _new, label: 'New PIN'),

@@ -41,11 +41,10 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _searching = true;
       _searchError = null;
     });
+    final stored = ref.read(catalogProvider.future);
+    final search = ref.read(itunesSearchProvider);
     try {
-      final existing = await ref.read(catalogProvider.future);
-      final found = await ref
-          .read(itunesSearchProvider)
-          .search(_term.text, existing: existing);
+      final found = await search.search(_term.text, existing: await stored);
       if (mounted) setState(() => _results = found);
     } on ItunesSearchException catch (e) {
       if (mounted) setState(() => _searchError = e.message);
@@ -60,11 +59,10 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _error = null;
       _preview = null;
     });
+    final stored = ref.read(catalogProvider.future);
+    final previewer = ref.read(feedPreviewerProvider);
     try {
-      final existing = await ref.read(catalogProvider.future);
-      final p = await ref
-          .read(feedPreviewerProvider)
-          .preview(_url.text, existing: existing);
+      final p = await previewer.preview(_url.text, existing: await stored);
       if (mounted) setState(() => _preview = p);
     } on FeedPreviewException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -79,9 +77,11 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _adding = true;
       _error = null;
     });
+    final editor = ref.read(catalogEditorProvider);
+    final container = ProviderScope.containerOf(context);
     try {
-      await ref.read(catalogEditorProvider).addPodcast(podcast);
-      ref.invalidate(catalogProvider);
+      await editor.addPodcast(podcast);
+      container.invalidate(catalogProvider);
       if (mounted) Navigator.of(context).pop();
     } on DuplicatePodcastException {
       if (mounted) setState(() => _error = 'That podcast is already in the catalog.');

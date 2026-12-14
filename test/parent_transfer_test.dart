@@ -84,6 +84,28 @@ void main() {
     expect(await store.read('a1'), isNull);
   });
 
+  testWidgets('Import can repair a stored Catalog that no longer reads',
+      (tester) async {
+    final files = _FakeFiles(
+        '[{"id":"c","title":"Gamma","feedUrl":"https://c/f"}]');
+    final (catalog, _) = await _pump(tester, files);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        'catalog', '[{"id":"a","title":"Alpha","feedUrl":"http://a/f"}]');
+    ProviderScope.containerOf(tester.element(find.byType(ParentScreen)))
+        .invalidate(catalogProvider);
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't load the catalog"), findsOneWidget);
+
+    await tester.tap(find.text('Import catalog'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+
+    expect((await catalog.load()).map((p) => p.id), ['c']);
+    expect(find.text('Gamma'), findsOneWidget);
+  });
+
   testWidgets('Cancelling the confirmation leaves the Catalog alone',
       (tester) async {
     final files = _FakeFiles('[{"id":"c","title":"G","feedUrl":"https://c/f"}]');
@@ -136,7 +158,9 @@ void main() {
 
   testWidgets('each Podcast shows its feed host', (tester) async {
     await _pump(tester, _FakeFiles(null));
+    // Titles are Alpha and Beta, so a match here is the host line.
     expect(find.text('a'), findsOneWidget);
     expect(find.text('b'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
   });
 }

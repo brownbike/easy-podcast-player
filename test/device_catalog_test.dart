@@ -91,4 +91,19 @@ void main() {
     expect(DeviceCatalog(seed: _Seed()).load(),
         throwsA(isA<FormatException>()));
   });
+
+  test('two quick adds with the same id both get a unique id', () async {
+    await Future.wait([
+      catalog.add(const Podcast(id: 'x', title: 'X', feedUrl: 'https://x/1')),
+      catalog.add(const Podcast(id: 'x', title: 'X', feedUrl: 'https://x/2')),
+    ]);
+    final ids = (await catalog.load()).map((p) => p.id).toList();
+    expect(ids.toSet().length, ids.length);
+    expect(ids, containsAll(['x', 'x-2']));
+  });
+
+  test('two loads on an empty store seed exactly once', () async {
+    await Future.wait([catalog.load(), catalog.load()]);
+    expect(seed.loads, 1);
+  });
 }
