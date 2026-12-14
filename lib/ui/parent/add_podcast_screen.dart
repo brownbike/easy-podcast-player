@@ -18,6 +18,9 @@ class AddPodcastScreen extends ConsumerStatefulWidget {
   ConsumerState<AddPodcastScreen> createState() => _AddPodcastScreenState();
 }
 
+const _unreadableMessage =
+    "The saved catalog can't be read. Import a catalog.json to repair it.";
+
 class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   final _url = TextEditingController();
   final _term = TextEditingController();
@@ -27,6 +30,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   Podcast? _preview;
   String? _error;
   bool _busy = false;
+  bool _adding = false;
 
   @override
   void dispose() {
@@ -40,14 +44,15 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _searching = true;
       _searchError = null;
     });
+    final stored = ref.read(catalogProvider.future);
+    final search = ref.read(itunesSearchProvider);
     try {
-      final existing = await ref.read(catalogProvider.future);
-      final found = await ref
-          .read(itunesSearchProvider)
-          .search(_term.text, existing: existing);
+      final found = await search.search(_term.text, existing: await stored);
       if (mounted) setState(() => _results = found);
     } on ItunesSearchException catch (e) {
       if (mounted) setState(() => _searchError = e.message);
+    } on FormatException {
+      if (mounted) setState(() => _searchError = _unreadableMessage);
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -59,40 +64,39 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _error = null;
       _preview = null;
     });
+    final stored = ref.read(catalogProvider.future);
+    final previewer = ref.read(feedPreviewerProvider);
     try {
-      final existing = await ref.read(catalogProvider.future);
-      final p = await ref
-          .read(feedPreviewerProvider)
-          .preview(_url.text, existing: existing);
+      final p = await previewer.preview(_url.text, existing: await stored);
       if (mounted) setState(() => _preview = p);
     } on FeedPreviewException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } on FormatException {
+      if (mounted) setState(() => _error = _unreadableMessage);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> add(Podcast podcast) async {
+  Future<void> _add(Podcast podcast) async {
+    if (_adding) return;
+    setState(() {
+      _adding = true;
+      _error = null;
+    });
+    final editor = ref.read(catalogEditorProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      final catalog = ref.read(podcastCatalogProvider) as EditablePodcastCatalog;
-      final existing = await catalog.load();
-      // Ids are generated before approval; make sure it is still unique.
-      final id = FeedPreviewer.uniqueId(
-        podcast.id,
-        existing.map((p) => p.id).toSet(),
-      );
-      await catalog.add(Podcast(
-        id: id,
-        title: podcast.title,
-        feedUrl: podcast.feedUrl,
-        artworkUrl: podcast.artworkUrl,
-      ));
+      await editor.addPodcast(podcast);
+      container.invalidate(catalogProvider);
+      if (mounted) Navigator.of(context).pop();
     } on DuplicatePodcastException {
       if (mounted) setState(() => _error = 'That podcast is already in the catalog.');
-      return;
+    } catch (_) {
+      if (mounted) setState(() => _error = "Couldn't add that podcast.");
+    } finally {
+      if (mounted) setState(() => _adding = false);
     }
-    ref.invalidate(catalogProvider);
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -128,7 +132,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
               child: Text('No kids & family podcasts found.'),
             ),
           for (final p in _results ?? const <Podcast>[])
-            PodcastPreviewCard(podcast: p, onApprove: () => add(p)),
+            PodcastPreviewCard(podcast: p, onApprove: () => _add(p)),
           const Divider(height: 32),
           Text('Or paste a feed address',
               style: Theme.of(context).textTheme.titleMedium),
@@ -153,7 +157,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
             const SizedBox(height: 12),
             PodcastPreviewCard(
               podcast: _preview!,
-              onApprove: () => add(_preview!),
+              onApprove: () => _add(_preview!),
             ),
           ],
         ],

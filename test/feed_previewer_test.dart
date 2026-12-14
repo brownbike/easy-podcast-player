@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:epp/data/catalog/feed_previewer.dart';
 import 'package:epp/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +41,27 @@ void main() {
     expect(p.id, 'kids-co-2');
   });
 
+  test('a feed that differs only by host case or trailing slash is a duplicate',
+      () async {
+    expect(
+      _previewer(_withImage).preview('https://X.com/feed/', existing: const [
+        Podcast(id: 'k', title: 'K', feedUrl: 'https://x.com/feed'),
+      ]),
+      throwsA(isA<FeedPreviewException>()),
+    );
+  });
+
+  test('a feed that never answers times out with a message', () async {
+    final previewer = FeedPreviewer(
+      client: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 10),
+    );
+    expect(
+      previewer.preview('https://x/f', existing: const []),
+      throwsA(isA<FeedPreviewException>()),
+    );
+  });
+
   test('rejects a duplicate feed address', () async {
     expect(
       _previewer(_withImage).preview('https://x/feed', existing: const [
@@ -48,7 +71,9 @@ void main() {
     );
   });
 
-  test('rejects non-http addresses', () async {
+  test('rejects non-https addresses, including plain http', () async {
+    expect(_previewer(_withImage).preview('http://x/f', existing: const []),
+        throwsA(isA<FeedPreviewException>()));
     expect(_previewer(_withImage).preview('ftp://x/f', existing: const []),
         throwsA(isA<FeedPreviewException>()));
     expect(_previewer(_withImage).preview('not a url', existing: const []),
@@ -64,7 +89,7 @@ void main() {
 
   test('network failure is reported, not thrown raw', () async {
     final previewer = FeedPreviewer(
-        client: MockClient((_) async => throw Exception('offline')));
+        client: MockClient((_) async => throw http.ClientException('offline')));
     expect(previewer.preview('https://x/f', existing: const []),
         throwsA(isA<FeedPreviewException>()));
   });

@@ -52,15 +52,25 @@ class RssParser {
     if (channel == null) throw RssParseException('no <channel> element');
     final title = _text(channel, 'title');
     if (title == null) throw RssParseException('feed has no title');
-    final image = channel
-            .findElements('itunes:image')
-            .firstOrNull
-            ?.getAttribute('href') ??
-        channel.findElements('image').firstOrNull?.findElements('url').firstOrNull?.innerText.trim();
-    return ChannelInfo(
-      title: title,
-      imageUrl: (image == null || image.isEmpty) ? null : image,
-    );
+    final image = _channelImage(channel);
+    return ChannelInfo(title: title, imageUrl: image);
+  }
+
+  /// The show artwork: `<itunes:image href>` first, then `<image><url>`.
+  /// Assumes the iTunes namespace prefix is literally `itunes`, as in the
+  /// episode parsing above.
+  String? _channelImage(XmlElement channel) {
+    final itunes =
+        channel.findElements('itunes:image').firstOrNull?.getAttribute('href');
+    final plain = channel
+        .findElements('image')
+        .firstOrNull
+        ?.findElements('url')
+        .firstOrNull
+        ?.innerText
+        .trim();
+    final image = itunes ?? plain;
+    return (image == null || image.isEmpty) ? null : image;
   }
 
   Episode? _parseItem(XmlElement item, {required String feedUrl}) {

@@ -1,10 +1,18 @@
 import 'dart:convert';
 
 import '../../domain/models.dart';
+import 'feed_url.dart';
 
-class CatalogImportException implements Exception {
+/// A catalog file that cannot be used. A [FormatException] so callers that
+/// only care that the data is malformed can catch that.
+class CatalogImportException implements FormatException {
   const CatalogImportException(this.message);
+  @override
   final String message;
+  @override
+  String? get source => null;
+  @override
+  int? get offset => null;
   @override
   String toString() => message;
 }
@@ -19,8 +27,12 @@ class CatalogTransfer {
 
   /// Parses and validates [source]. Throws [CatalogImportException] for
   /// anything that should not replace the Catalog: malformed JSON, an empty
-  /// list, missing fields, non-http(s) feeds, or duplicate ids or feeds.
-  static List<Podcast> decode(String source) {
+  /// list (unless [allowEmpty]), missing fields, non-https feeds, or
+  /// duplicate ids or feeds.
+  ///
+  /// [allowEmpty] is for reading the stored Catalog, which may legitimately
+  /// be empty; an imported file never is.
+  static List<Podcast> decode(String source, {bool allowEmpty = false}) {
     final Object? json;
     try {
       json = jsonDecode(source);
@@ -30,7 +42,7 @@ class CatalogTransfer {
     if (json is! List) {
       throw const CatalogImportException('The file must contain a list of podcasts.');
     }
-    if (json.isEmpty) {
+    if (json.isEmpty && !allowEmpty) {
       throw const CatalogImportException('The file has no podcasts, so it was not imported.');
     }
 
@@ -51,15 +63,14 @@ class CatalogTransfer {
       if (title is! String || title.trim().isEmpty) {
         throw CatalogImportException('$where has no title.');
       }
-      final uri = feed is String ? Uri.tryParse(feed) : null;
-      if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) {
-        throw CatalogImportException('$where has no valid feed address.');
+      if (feed is! String || !isFeedUrl(feed)) {
+        throw CatalogImportException('$where has no valid https feed address.');
       }
       if (art != null && art is! String) {
         throw CatalogImportException('$where has an invalid artwork address.');
       }
       if (!ids.add(id)) throw CatalogImportException('Duplicate id "$id".');
-      if (!feeds.add(feed as String)) {
+      if (!feeds.add(normalizeFeedUrl(feed))) {
         throw CatalogImportException('Duplicate feed address for "$title".');
       }
       podcasts.add(Podcast(id: id, title: title, feedUrl: feed, artworkUrl: art as String?));

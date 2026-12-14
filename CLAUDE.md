@@ -60,9 +60,9 @@ Layered Riverpod app.
 
 ## Android specifics
 
-- `minSdk=23` (pinned in `android/app/build.gradle.kts`).
+- `minSdk` and `targetSdk` come from Flutter (`flutter.minSdkVersion` is 24 on the current Flutter; `android/app/build.gradle.kts` does not pin them). The target SDK blocks cleartext http, so feed addresses must be https.
 - Manifest declares `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`. `audio_service`'s own manifest handles the service/receiver merge.
-- `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml` exclude `downloads/` and `feed_cache/` from auto-backup.
+- `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml` exclude `downloads/`, `feed_cache/` and the `flutter_secure_storage` prefs (`FlutterSecureStorage.xml`, `FlutterSecureStorageConfiguration.xml` and `FlutterSecureKeyStorage.xml`, which hold the Parent PIN hash and the wrapped encryption key; the Keystore key is not backed up) from auto-backup.
 - Runtime `POST_NOTIFICATIONS` prompt on Android 13+ is not yet requested by the app; users must grant it manually until this is wired up.
 
 ## Planning artifacts

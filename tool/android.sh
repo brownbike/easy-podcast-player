@@ -6,7 +6,8 @@ set -euo pipefail
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 ADB="$SDK/platform-tools/adb"
 EMU="$SDK/emulator/emulator"
-PKG="com.example.epp"
+# Read from Gradle so it cannot drift from the real application id.
+PKG="$(sed -n 's/.*applicationId = "\(.*\)".*/\1/p' "$(dirname "$0")/../android/app/build.gradle.kts")"
 DEFAULT_AVD="Pixel_7"
 
 cmd="${1:-status}"; shift || true
@@ -21,6 +22,7 @@ case "$cmd" in
     avd="${1:-$DEFAULT_AVD}"
     if "$ADB" devices | grep -q '^emulator-.*device$'; then echo "emulator already running"; exit 0; fi
     nohup "$EMU" -avd "$avd" -no-snapshot-save >/tmp/epp-emulator.log 2>&1 &
+    disown
     wait_boot; echo "booted $avd" ;;
   install) # build a debug APK, install it, launch it
     flutter build apk --debug
@@ -28,7 +30,9 @@ case "$cmd" in
     "$ADB" shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
     echo "installed and launched $PKG" ;;
   run)     # hot-reload session on the running emulator
-    flutter run -d "$("$ADB" devices | awk '/^emulator-/{print $1; exit}')" ;;
+    serial="$("$ADB" devices | awk '/^emulator-.*device$/{print $1; exit}')"
+    [ -n "$serial" ] || { echo "no emulator running; try: $0 start" >&2; exit 1; }
+    flutter run -d "$serial" ;;
   shot)    # screenshot to a PNG (default: epp-shot.png in the current dir)
     "$ADB" exec-out screencap -p > "${1:-epp-shot.png}"; echo "saved ${1:-epp-shot.png}" ;;
   logs)    # app-only log stream

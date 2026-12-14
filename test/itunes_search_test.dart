@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:epp/data/catalog/itunes_search.dart';
@@ -92,5 +93,49 @@ void main() {
     expect(_search([], status: 500).search('x'), throwsA(isA<ItunesSearchException>()));
     final bad = ItunesSearch(client: MockClient((_) async => http.Response('nope', 200)));
     expect(bad.search('x'), throwsA(isA<ItunesSearchException>()));
+  });
+
+  test('skips feeds that are not https', () async {
+    final found = await _search([
+      _r('Plain Http', feed: 'http://feeds/plain'),
+      _r('Secure', feed: 'https://feeds/secure'),
+    ]).search('x');
+    expect(found.map((p) => p.title), ['Secure']);
+  });
+
+  test('falls back to the small artwork, ignores non-string artwork', () async {
+    final small = _r('Small')..remove('artworkUrl600');
+    final odd = _r('Odd')
+      ..['artworkUrl600'] = 5
+      ..remove('artworkUrl100');
+    final found = await _search([small, odd]).search('x');
+    expect(found[0].artworkUrl, 'https://img/Small/100');
+    expect(found[1].artworkUrl, isNull);
+  });
+
+  test('says how long to wait when searching too fast', () async {
+    var now = DateTime(2026);
+    final s = _search([_r('A')], now: () => now);
+    await s.search('a');
+    now = now.add(const Duration(seconds: 1));
+    expect(
+      s.search('b'),
+      throwsA(predicate((e) => e.toString().contains('3 seconds'))),
+    );
+  });
+
+  test('a service that never answers times out with a message', () async {
+    final s = ItunesSearch(
+      client: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 10),
+    );
+    expect(s.search('x'), throwsA(isA<ItunesSearchException>()));
+  });
+
+  test('a network failure is reported', () async {
+    final s = ItunesSearch(
+      client: MockClient((_) async => throw http.ClientException('offline')),
+    );
+    expect(s.search('x'), throwsA(isA<ItunesSearchException>()));
   });
 }

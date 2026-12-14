@@ -5,8 +5,12 @@ import '../../data/catalog/device_catalog.dart';
 import '../../data/catalog/podcast_catalog.dart';
 import '../../domain/models.dart';
 
-final podcastCatalogProvider = Provider<PodcastCatalog>((ref) {
+final editableCatalogProvider = Provider<EditablePodcastCatalog>((ref) {
   return DeviceCatalog(seed: BundledCatalog());
+});
+
+final podcastCatalogProvider = Provider<PodcastCatalog>((ref) {
+  return ref.watch(editableCatalogProvider);
 });
 
 final catalogProvider = FutureProvider<List<Podcast>>((ref) {

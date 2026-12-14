@@ -17,6 +17,21 @@ void main() {
     expect(CatalogTransfer.decode(_bundledSeed()), isNotEmpty);
   });
 
+  test('allowEmpty is only for reading the stored Catalog', () {
+    expect(CatalogTransfer.decode('[]', allowEmpty: true), isEmpty);
+    expect(() => CatalogTransfer.decode('[]'),
+        throwsA(isA<CatalogImportException>()));
+  });
+
+  test('a duplicate feed is caught even with different host case or slash', () {
+    expect(
+      () => CatalogTransfer.decode(
+          '[{"id":"a","title":"T","feedUrl":"https://X.com/f"},'
+          '{"id":"b","title":"U","feedUrl":"https://x.com/f/"}]'),
+      throwsA(isA<CatalogImportException>()),
+    );
+  });
+
   void rejects(String source, String reason) {
     expect(() => CatalogTransfer.decode(source),
         throwsA(isA<CatalogImportException>()),
@@ -32,6 +47,7 @@ void main() {
     rejects('[{"id":"a","feedUrl":"https://x/f"}]', 'no title');
     rejects('[{"id":"a","title":"T"}]', 'no feed');
     rejects('[{"id":"a","title":"T","feedUrl":"ftp://x/f"}]', 'bad scheme');
+    rejects('[{"id":"a","title":"T","feedUrl":"http://x/f"}]', 'cleartext http');
     rejects('[{"id":"a","title":"T","feedUrl":"https://x/f","artworkUrl":5}]', 'bad artwork');
     rejects(
         '[{"id":"a","title":"T","feedUrl":"https://x/f"},{"id":"a","title":"U","feedUrl":"https://y/f"}]',
