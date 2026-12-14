@@ -42,7 +42,8 @@ class PinCheck {
 /// This is a speed bump, not strong protection. A 4-6 digit PIN has too small
 /// a keyspace for a hash to resist guessing; what protects it is the lockout
 /// and that the hash sits in Keystore-encrypted storage. The lockout uses the
-/// device clock, so setting the clock forward ends it early. Clearing the
+/// device clock, so setting the clock forward ends it early, and setting it
+/// back never locks for longer than [maxLock]. Clearing the
 /// app's data resets everything (see
 /// docs/adr/0001-on-device-catalog-no-backend.md).
 class PinService {
@@ -75,7 +76,10 @@ class PinService {
   static bool isValidPin(String pin) =>
       RegExp('^[0-9]{$minLength,$maxLength}\$').hasMatch(pin);
 
-  Future<bool> isSet() async => (await store.read(_hashKey)) != null;
+  /// A value without the `salt:hash` shape (left by an older build) counts
+  /// as no PIN, so the Parent can set a new one.
+  Future<bool> isSet() async =>
+      (await store.read(_hashKey))?.contains(':') ?? false;
 
   /// Sets the first PIN. Throws [StateError] if one already exists.
   Future<void> setPin(String pin) => _serialized(() async {
@@ -126,7 +130,10 @@ class PinService {
     final until = int.tryParse(raw ?? '');
     if (until == null) return null;
     final left = DateTime.fromMillisecondsSinceEpoch(until).difference(now);
-    return left > Duration.zero ? left : null;
+    if (left <= Duration.zero) return null;
+    // The clock is not trusted in either direction: a lock written while the
+    // clock was set back must not outlast the longest lock we ever apply.
+    return left > maxLock ? maxLock : left;
   }
 
   Future<void> _store(String pin) async {
@@ -144,7 +151,19 @@ class PinService {
 
   bool _matches(String? stored, String pin) {
     final parts = stored?.split(':');
-    return parts != null && parts.length == 2 && _hash(parts[0], pin) == parts[1];
+    return parts != null &&
+        parts.length == 2 &&
+        _sameText(_hash(parts[0], pin), parts[1]);
+  }
+
+  /// Compares without stopping at the first difference.
+  bool _sameText(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   String _hash(String salt, String pin) =>

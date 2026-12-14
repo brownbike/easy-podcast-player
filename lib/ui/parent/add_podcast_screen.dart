@@ -18,6 +18,9 @@ class AddPodcastScreen extends ConsumerStatefulWidget {
   ConsumerState<AddPodcastScreen> createState() => _AddPodcastScreenState();
 }
 
+const _unreadableMessage =
+    "The saved catalog can't be read. Import a catalog.json to repair it.";
+
 class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
   final _url = TextEditingController();
   final _term = TextEditingController();
@@ -48,6 +51,8 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       if (mounted) setState(() => _results = found);
     } on ItunesSearchException catch (e) {
       if (mounted) setState(() => _searchError = e.message);
+    } on FormatException {
+      if (mounted) setState(() => _searchError = _unreadableMessage);
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -66,6 +71,8 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       if (mounted) setState(() => _preview = p);
     } on FeedPreviewException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    } on FormatException {
+      if (mounted) setState(() => _error = _unreadableMessage);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -78,7 +85,7 @@ class _AddPodcastScreenState extends ConsumerState<AddPodcastScreen> {
       _error = null;
     });
     final editor = ref.read(catalogEditorProvider);
-    final container = ProviderScope.containerOf(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       await editor.addPodcast(podcast);
       container.invalidate(catalogProvider);

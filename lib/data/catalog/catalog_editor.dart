@@ -39,23 +39,19 @@ class CatalogEditor {
   /// Replaces the Catalog, then purges every Podcast that is no longer in it.
   Future<void> replaceCatalog(List<Podcast> next) async {
     final kept = next.map((p) => normalizeFeedUrl(p.feedUrl)).toSet();
-    // A stored Catalog that no longer reads is exactly what an Import
-    // repairs, so treat it as empty rather than failing.
-    List<Podcast> old;
-    try {
-      old = await catalog.load();
-    } catch (_) {
-      old = const [];
-    }
-    final removed = [
-      for (final p in old)
-        if (!kept.contains(normalizeFeedUrl(p.feedUrl))) p.feedUrl,
-    ];
     await catalog.replaceAll(next);
+    // Purge by what is stored on the device, not by the old Catalog: that
+    // still works when the old Catalog was unreadable, and it also cleans up
+    // anything an earlier failed purge left behind.
+    final playingFeed = playback.current.episode?.feedUrl;
+    final orphans = <String>{
+      for (final e in await store.readAll()) ?e.feedUrl,
+      ?playingFeed,
+    }..removeWhere((feed) => kept.contains(normalizeFeedUrl(feed)));
     // Purge every feed even if one fails, then report the first failure.
     Object? failure;
     StackTrace? trace;
-    for (final feedUrl in removed) {
+    for (final feedUrl in orphans) {
       try {
         await _purge(feedUrl);
       } catch (e, st) {

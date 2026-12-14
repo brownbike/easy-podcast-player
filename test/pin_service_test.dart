@@ -127,6 +127,25 @@ void main() {
     expect((await service.verify('1234')).status, PinStatus.ok);
   });
 
+  test('setting the clock back never locks for longer than the maximum',
+      () async {
+    await service.setPin('1234');
+    for (var i = 0; i < 5; i++) {
+      await service.verify('0000');
+    }
+    now = now.subtract(const Duration(days: 30));
+    final check = await service.verify('1234');
+    expect(check.status, PinStatus.locked);
+    expect(check.lockedFor, PinService.maxLock);
+  });
+
+  test('a PIN value from an older build counts as no PIN', () async {
+    store.map['pin_hash'] = 'oldstyle';
+    expect(await service.isSet(), isFalse);
+    await service.setPin('1234');
+    expect((await service.verify('1234')).status, PinStatus.ok);
+  });
+
   test('simultaneous wrong guesses are all counted', () async {
     await service.setPin('1234');
     final checks = await Future.wait([

@@ -92,7 +92,7 @@ class _PodcastRow extends ConsumerWidget {
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
     // Taken before the dialog: the Parent may leave this screen meanwhile.
     final editor = ref.read(catalogEditorProvider);
-    final container = ProviderScope.containerOf(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

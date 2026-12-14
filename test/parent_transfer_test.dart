@@ -99,6 +99,8 @@ void main() {
 
     await tester.tap(find.text('Import catalog'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('replaces the unreadable catalog with 1 podcast.'),
+        findsOneWidget);
     await tester.tap(find.text('Replace'));
     await tester.pumpAndSettle();
 

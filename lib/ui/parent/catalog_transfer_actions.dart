@@ -30,7 +30,7 @@ Future<void> importCatalog(BuildContext context, WidgetRef ref) async {
   final files = ref.read(catalogFilesProvider);
   final editor = ref.read(catalogEditorProvider);
   final stored = ref.read(catalogProvider.future);
-  final container = ProviderScope.containerOf(context);
+  final container = ProviderScope.containerOf(context, listen: false);
 
   final next = await _pickAndDecode(context, files);
   if (next == null || !context.mounted) return;
@@ -78,7 +78,7 @@ Future<bool> _confirmReplace(BuildContext context, int? from, int to) async {
     builder: (dialogContext) => AlertDialog(
       title: const Text('Replace the catalog?'),
       content: Text(
-        'This replaces ${from ?? 'the unreadable list of'} podcasts with $to. '
+        '${from == null ? 'This replaces the unreadable catalog with $to podcast${to == 1 ? "" : "s"}.' : 'This replaces $from podcasts with $to.'} '
         'Downloads and progress for '
         'podcasts that are no longer listed are deleted.',
       ),

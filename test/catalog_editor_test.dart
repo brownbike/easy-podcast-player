@@ -144,6 +144,11 @@ void main() {
     await fixer.replaceCatalog(
         const [Podcast(id: 'b', title: 'Beta', feedUrl: 'https://b/f')]);
     expect((await broken.load()).map((p) => p.id), ['b']);
+    // Downloads of Podcasts the Import dropped are gone, even though the
+    // old Catalog could not be read.
+    expect(await store.read('a1'), isNull);
+    expect(await store.read('a2'), isNull);
+    expect(await store.read('b1'), isNotNull);
   });
 
   test('replaceCatalog keeps purging after one feed fails', () async {
